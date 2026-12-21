@@ -10,12 +10,40 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Identificar revisão das bibliotecas do Blender 3.6
+        shell: pwsh
+        id: lib-revision
+        run: |
+          $libUrl = "https://projects.blender.org/blender/lib-windows_x64.git"
+          $libBranch = "blender-v3.6-release"
+          $line = git ls-remote $libUrl "refs/heads/$libBranch"
+          if ($LASTEXITCODE -ne 0 -or -not $line) {
+            throw "Não foi possível consultar a revisão das bibliotecas."
+          }
+          $sha = ($line -split '\s+')[0]
+          "sha=$sha" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/cache@v4
+        id: windows-libraries-cache
+        with:
+          path: ${{ runner.temp }}/lib
+          key: ${{ runner.os }}-lib-windows_x64-${{ steps.lib-revision.outputs.sha }}
+
       - name: Baixar bibliotecas do Blender 3.6
+        if: steps.windows-libraries-cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           git lfs install
           git clone --depth 1 --branch blender-v3.6-release https://projects.blender.org/blender/lib-windows_x64.git "$env:RUNNER_TEMP\lib"
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if ($LASTEXITCODE -ne 0) {
+            Remove-Item -Recurse -Force "$env:RUNNER_TEMP\lib" -ErrorAction SilentlyContinue
+            exit 1
+          }
+          $actualSha = git -C "$env:RUNNER_TEMP\lib" rev-parse HEAD
+          if ($actualSha -ne "${{ steps.lib-revision.outputs.sha }}") {
+            Remove-Item -Recurse -Force "$env:RUNNER_TEMP\lib" -ErrorAction SilentlyContinue
+            throw "A revisão das bibliotecas mudou durante o clone; execute o workflow novamente."
+          }
           Remove-Item -Recurse -Force "$env:RUNNER_TEMP\lib\.git"
 
       - name: Configurar
