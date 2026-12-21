@@ -28,9 +28,10 @@ Altere `$Source` para o caminho da pasta do código-fonte. O exemplo abaixo usa 
 $Source = "C:\Users\edmar\Desktop\GITHUB\UPBGE-meu"
 $Build = "$env:USERPROFILE\upbge-build"
 $Lib = "$env:USERPROFILE\upbge-libs"
+$LibForCMake = $Lib.Replace('\', '/')
 
 cmake -S $Source -B $Build -G "Visual Studio 17 2022" -A x64 `
-  "-DLIBDIR=$Lib" `
+  "-DLIBDIR=$LibForCMake" `
   -DWITH_INTERNATIONAL=OFF
 
 cmake --build $Build --config Release --target INSTALL --parallel 4

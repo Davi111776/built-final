@@ -49,8 +49,9 @@ jobs:
       - name: Configurar
         shell: pwsh
         run: |
+          $libDir = (Join-Path $env:RUNNER_TEMP "lib").Replace('\', '/')
           cmake -S . -B "$env:RUNNER_TEMP\build" -G "Visual Studio 17 2022" -A x64 `
-            -DLIBDIR="$env:RUNNER_TEMP/lib" `
+            "-DLIBDIR=$libDir" `
             -DWITH_INTERNATIONAL=OFF
 
       - name: Compilar
