@@ -684,20 +684,22 @@ enum {
   CD_FAKE = 1 << 8,
 
   /* Vertices. */
-  CD_FAKE_MDEFORMVERT = CD_FAKE | CD_MDEFORMVERT, /* *sigh* due to how vgroups are stored :(. */
-  CD_FAKE_SHAPEKEY = CD_FAKE |
-                     CD_SHAPEKEY, /* Not available as real CD layer in non-bmesh context. */
+  CD_FAKE_MDEFORMVERT =
+      (int)CD_FAKE | (int)CD_MDEFORMVERT, /* *sigh* due to how vgroups are stored :(. */
+  CD_FAKE_SHAPEKEY =
+      (int)CD_FAKE |
+      (int)CD_SHAPEKEY, /* Not available as real CD layer in non-bmesh context. */
 
   /* Edges. */
   CD_FAKE_SEAM = CD_FAKE | 100, /* UV seam flag for edges. */
 
   /* Multiple types of mesh elements... */
   CD_FAKE_UV =
-      CD_FAKE |
-      CD_PROP_FLOAT2, /* UV flag, because we handle both loop's UVs and poly's textures. */
+      (int)CD_FAKE |
+      (int)CD_PROP_FLOAT2, /* UV flag, because we handle both loop's UVs and poly's textures. */
 
-  CD_FAKE_LNOR = CD_FAKE |
-                 CD_CUSTOMLOOPNORMAL, /* Because we play with clnor and temp lnor layers here. */
+  CD_FAKE_LNOR = (int)CD_FAKE |
+                 (int)CD_CUSTOMLOOPNORMAL, /* Because we play with clnor and temp lnor layers here. */
 
   CD_FAKE_SHARP = CD_FAKE | 200, /* Sharp flag for edges, smooth flag for faces. */
 };
