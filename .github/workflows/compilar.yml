@@ -23,7 +23,7 @@ jobs:
           $sha = ($line -split '\s+')[0]
           "sha=$sha" >> $env:GITHUB_OUTPUT
 
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         id: windows-libraries-cache
         with:
           path: ${{ runner.temp }}/lib
@@ -32,6 +32,7 @@ jobs:
       - name: Baixar bibliotecas do Blender 3.6
         if: steps.windows-libraries-cache.outputs.cache-hit != 'true'
         shell: pwsh
+        id: download-libraries
         run: |
           git lfs install
           git clone --depth 1 --branch blender-v3.6-release https://projects.blender.org/blender/lib-windows_x64.git "$env:RUNNER_TEMP\lib"
@@ -45,6 +46,13 @@ jobs:
             throw "A revisão das bibliotecas mudou durante o clone; execute o workflow novamente."
           }
           Remove-Item -Recurse -Force "$env:RUNNER_TEMP\lib\.git"
+
+      - name: Salvar cache das bibliotecas
+        if: steps.windows-libraries-cache.outputs.cache-hit != 'true' && steps.download-libraries.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/lib
+          key: ${{ runner.os }}-lib-windows_x64-${{ steps.lib-revision.outputs.sha }}
 
       - name: Configurar
         shell: pwsh

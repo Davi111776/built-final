@@ -417,7 +417,9 @@ static BMOpDefine bmo_pointmerge_facedata_def = {
   "pointmerge_facedata",
   /* slots_in */
   {{"verts", BMO_OP_SLOT_ELEMENT_BUF, {BM_VERT}},    /* input vertices */
-   {"vert_snap", BMO_OP_SLOT_ELEMENT_BUF, {BM_VERT | (int)BMO_OP_SLOT_SUBTYPE_ELEM_IS_SINGLE}},    /* snap vertex */
+   {"vert_snap",
+    BMO_OP_SLOT_ELEMENT_BUF,
+    {(eBMOpSlotSubType_Elem)BM_VERT | BMO_OP_SLOT_SUBTYPE_ELEM_IS_SINGLE}},    /* snap vertex */
    {{'\0'}},
   },
   {{{'\0'}}},  /* no output */

@@ -235,8 +235,10 @@ void _bmo_slot_copy(BMOpSlot slot_args_src[BMO_OP_MAX_SLOTS],
     slot_dst->len = slot_src->len;
     if (slot_dst->len) {
       /* Check destination has all flags enabled that the source has. */
-      const eBMOpSlotSubType_Elem src_elem_flag = (slot_src->slot_subtype.elem & BM_ALL_NOLOOP);
-      const eBMOpSlotSubType_Elem dst_elem_flag = (slot_dst->slot_subtype.elem & BM_ALL_NOLOOP);
+      const eBMOpSlotSubType_Elem src_elem_flag = slot_src->slot_subtype.elem &
+                                                  (eBMOpSlotSubType_Elem)BM_ALL_NOLOOP;
+      const eBMOpSlotSubType_Elem dst_elem_flag = slot_dst->slot_subtype.elem &
+                                                  (eBMOpSlotSubType_Elem)BM_ALL_NOLOOP;
 
       if ((src_elem_flag | dst_elem_flag) == dst_elem_flag) {
         /* pass */
