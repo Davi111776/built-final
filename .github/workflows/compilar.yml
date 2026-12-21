@@ -58,9 +58,19 @@ jobs:
         shell: pwsh
         run: cmake --build "$env:RUNNER_TEMP\build" --config Release --target INSTALL --parallel 4
 
+      - name: Criar pacote portátil
+        shell: pwsh
+        run: |
+          $installDir = Join-Path $env:RUNNER_TEMP "build\bin\Release"
+          if (-not (Test-Path $installDir)) {
+            throw "A pasta instalada do UPBGE não foi encontrada: $installDir"
+          }
+          $archive = Join-Path $env:RUNNER_TEMP "upbge-windows-portable.zip"
+          Compress-Archive -Path (Join-Path $installDir "*") -DestinationPath $archive -CompressionLevel Optimal
+
       - uses: actions/upload-artifact@v4
         with:
-          name: upbge-windows
-          path: ${{ runner.temp }}/build/bin/Release/
+          name: upbge-windows-portable
+          path: ${{ runner.temp }}/upbge-windows-portable.zip
           if-no-files-found: error
           retention-days: 3
