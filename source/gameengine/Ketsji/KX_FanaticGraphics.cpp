@@ -126,9 +126,12 @@ void KX_FanaticGraphics::setup(fui::UIManager &ui, const std::string &prefs_file
     button(root, "Back", "back", 170.0f);
   }
   if (fui::Screen *hud = ui.screen("HUD")) {
-    fui::Widget *text = hud->root->add(fui::WidgetType::Text, "FpsText");
-    text->font_size = 18;
-    text->set_fixed({0.0f, 0.0f}, {0.0f, 0.0f}, {20.0f, 20.0f}, {260.0f, 30.0f});
+    fui::Widget *text = hud->root->find("FpsText");
+    if (!text) {
+      text = hud->root->add(fui::WidgetType::Text, "FpsText");
+      text->font_size = 18;
+      text->set_fixed({0.0f, 0.0f}, {0.0f, 0.0f}, {20.0f, 20.0f}, {260.0f, 30.0f});
+    }
   }
   refresh_menu();
 }

@@ -196,10 +196,15 @@ KX_FanaticSceneLink::KX_FanaticSceneLink(frt::Runtime &rt, fanatic::ui::UIManage
 
   graphics_.setup(ui, (dir / "prefs.json").u8string());
 
-  /* Menu de pausa com cinco botões. */
+  /* Menu de pausa com seis botões. */
   if (fanatic::ui::Screen *menu = ui.screen("Pause")) {
     const std::pair<const char *, float> places[] = {
-        {"Resume", -94.0f}, {"Save", -28.0f}, {"Load", 38.0f}, {"Settings", 104.0f}, {"Exit", 170.0f}};
+        {"Resume", -160.0f},
+        {"EditHUD", -94.0f},
+        {"Save", -28.0f},
+        {"Load", 38.0f},
+        {"Settings", 104.0f},
+        {"Exit", 170.0f}};
     for (const auto &place : places) {
       if (fanatic::ui::Widget *w = menu->root->find(place.first)) {
         w->visible = true;
