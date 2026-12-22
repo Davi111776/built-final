@@ -21,6 +21,7 @@ namespace fanatic::ui {
 void build_hud(UIManager &ui);
 void build_main_menu(UIManager &ui, const std::string &title, const std::string &play_event = "scene:Gameplay");
 void build_pause_menu(UIManager &ui);
+void build_hud_editor(UIManager &ui);
 void build_credits(UIManager &ui, const std::string &text);
 void build_loading_screen(UIManager &ui, const runtime::LoadingScreenConfig &cfg);
 /** Sliders/toggles ligados às variáveis "Settings.*" e ao SettingsStore. */

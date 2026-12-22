@@ -176,6 +176,45 @@ bool UIManager::remove_screen(const std::string &name)
   return true;
 }
 
+bool UIManager::remove_widget(const std::string &screen_name, const std::string &widget_name)
+{
+  Screen *s = screen(screen_name);
+  Widget *target = s ? s->root->find(widget_name) : nullptr;
+  if (!target || !target->parent) {
+    return false;
+  }
+
+  std::vector<Widget *> subtree{target};
+  for (size_t i = 0; i < subtree.size(); i++) {
+    for (const auto &child : subtree[i]->children) {
+      subtree.push_back(child.get());
+    }
+    for (int token : subtree[i]->binding_tokens) {
+      vars.unsubscribe(token);
+      s->var_tokens.erase(std::remove(s->var_tokens.begin(), s->var_tokens.end(), token), s->var_tokens.end());
+    }
+    anims_.erase(std::remove_if(anims_.begin(), anims_.end(), [&](const Anim &anim) {
+                   return anim.w == subtree[i];
+                 }),
+                 anims_.end());
+    if (hover_ == subtree[i]) hover_ = nullptr;
+    if (pressed_ == subtree[i]) {
+      pressed_ = nullptr;
+      dragging_ = false;
+    }
+    if (focused_ == subtree[i]) focused_ = nullptr;
+  }
+
+  Widget *parent = target->parent;
+  parent->children.erase(std::remove_if(parent->children.begin(),
+                                        parent->children.end(),
+                                        [target](const std::unique_ptr<Widget> &child) {
+                                          return child.get() == target;
+                                        }),
+                         parent->children.end());
+  return true;
+}
+
 bool UIManager::show(const std::string &name)
 {
   Screen *s = screen(name);
@@ -360,11 +399,16 @@ bool UIManager::bind_fill(const std::string &scr, const std::string &wn, const s
   if (!w || vmax == vmin) {
     return false;
   }
+  w->fill_binding_var = var;
+  w->fill_binding_min = vmin;
+  w->fill_binding_max = vmax;
   auto apply = [this, w, vmin, vmax](const Value &v) {
     const float f = clampf((float)(v.n - vmin) / (vmax - vmin), 0.0f, 1.0f);
     animate(*w, AnimProp::Fill, f, 0.12f, Ease::EaseOut);
   };
-  s->var_tokens.push_back(vars.subscribe(var, apply));
+  const int token = vars.subscribe(var, apply);
+  s->var_tokens.push_back(token);
+  w->binding_tokens.push_back(token);
   if (vars.has(var)) {
     w->fill = clampf((float)(vars.number(var) - vmin) / (vmax - vmin), 0.0f, 1.0f);
   }
@@ -397,6 +441,8 @@ bool UIManager::bind_text(const std::string &scr, const std::string &wn, const s
   if (!w || vs.empty() || vs.size() > 10) {
     return false;
   }
+  w->text_binding_vars = vs;
+  w->text_binding_format = fmt;
   auto apply = [this, w, vs, fmt](const Value &) {
     std::vector<std::string> vals;
     for (const std::string &v : vs) {
@@ -405,7 +451,9 @@ bool UIManager::bind_text(const std::string &scr, const std::string &wn, const s
     w->text = format_text(fmt, vals);
   };
   for (const std::string &v : vs) {
-    s->var_tokens.push_back(vars.subscribe(v, apply));
+    const int token = vars.subscribe(v, apply);
+    s->var_tokens.push_back(token);
+    w->binding_tokens.push_back(token);
   }
   apply(Value());
   return true;
@@ -418,7 +466,11 @@ bool UIManager::bind_visible(const std::string &scr, const std::string &wn, cons
   if (!w) {
     return false;
   }
-  s->var_tokens.push_back(vars.subscribe(var, [w, invert](const Value &v) { w->visible = v.truthy() != invert; }));
+  w->visible_binding_var = var;
+  w->visible_binding_invert = invert;
+  const int token = vars.subscribe(var, [w, invert](const Value &v) { w->visible = v.truthy() != invert; });
+  s->var_tokens.push_back(token);
+  w->binding_tokens.push_back(token);
   w->visible = vars.get(var).truthy() != invert;
   return true;
 }
@@ -431,9 +483,16 @@ bool UIManager::bind_color_below(const std::string &scr, const std::string &wn, 
   if (!w) {
     return false;
   }
+  w->color_below_binding_var = var;
+  w->color_below_threshold = threshold;
+  w->color_below_color = below;
+  w->color_below_normal = w->color;
+  w->has_color_below_binding = true;
   const Color normal = w->color;
   auto apply = [w, threshold, below, normal](const Value &v) { w->color = v.n < threshold ? below : normal; };
-  s->var_tokens.push_back(vars.subscribe(var, apply));
+  const int token = vars.subscribe(var, apply);
+  s->var_tokens.push_back(token);
+  w->binding_tokens.push_back(token);
   if (vars.has(var)) {
     apply(vars.get(var));
   }
@@ -456,7 +515,9 @@ bool UIManager::bind_value(const std::string &scr, const std::string &wn, const 
       w->checked = v.truthy();
     }
   };
-  s->var_tokens.push_back(vars.subscribe(var, apply));
+  const int token = vars.subscribe(var, apply);
+  s->var_tokens.push_back(token);
+  w->binding_tokens.push_back(token);
   if (vars.has(var)) {
     apply(vars.get(var));
   }

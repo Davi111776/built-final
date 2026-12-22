@@ -260,11 +260,13 @@ void RAS_FramingManager::ComputeFrustum(const RAS_FrameSettings &settings,
       switch (sensor_fit) {
         case RAS_SENSORFIT_HOR: {
           x_scale = 1.0f;
-          y_scale = float(viewport.GetHeight()) / float(viewport.GetWidth());
+          y_scale = float(viewport.GetHeight()) / float(viewport.GetWidth()) *
+                    design_aspect_ratio;
           break;
         }
         case RAS_SENSORFIT_VERT: {
-          x_scale = float(viewport.GetWidth()) / float(viewport.GetHeight());
+          x_scale = float(viewport.GetWidth()) / float(viewport.GetHeight()) /
+                    design_aspect_ratio;
           y_scale = 1.0f;
           break;
         }
