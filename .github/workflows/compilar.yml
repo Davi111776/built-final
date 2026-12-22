@@ -62,6 +62,10 @@ jobs:
             "-DLIBDIR=$libDir" `
             -DWITH_INTERNATIONAL=OFF
 
+      - name: Validar componentes críticos primeiro
+        shell: pwsh
+        run: cmake --build "$env:RUNNER_TEMP\build" --config Release --target bf_bmesh cycles_util cycles_scene --parallel 4
+
       - name: Compilar
         shell: pwsh
         run: cmake --build "$env:RUNNER_TEMP\build" --config Release --target INSTALL --parallel 4
