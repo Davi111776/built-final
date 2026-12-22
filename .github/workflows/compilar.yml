@@ -27,7 +27,7 @@ jobs:
         id: windows-libraries-cache
         with:
           path: ${{ runner.temp }}/lib
-          key: ${{ runner.os }}-lib-windows_x64-${{ steps.lib-revision.outputs.sha }}
+          key: ${{ runner.os }}-lib-windows_x64-${{ steps.lib-revision.outputs.sha }}-lfs-v2
 
       - name: Baixar bibliotecas do Blender 3.6
         if: steps.windows-libraries-cache.outputs.cache-hit != 'true'
@@ -45,6 +45,14 @@ jobs:
             Remove-Item -Recurse -Force "$env:RUNNER_TEMP\lib" -ErrorAction SilentlyContinue
             throw "A revisão das bibliotecas mudou durante o clone; execute o workflow novamente."
           }
+          git -C "$env:RUNNER_TEMP\lib" lfs pull
+          if ($LASTEXITCODE -ne 0) {
+            throw "Não foi possível baixar os arquivos Git LFS das bibliotecas."
+          }
+          $webpLib = Join-Path $env:RUNNER_TEMP "lib\webp\lib\webp.lib"
+          if (-not (Test-Path $webpLib)) {
+            throw "Biblioteca WebP ausente após o download do Git LFS: $webpLib"
+          }
           Remove-Item -Recurse -Force "$env:RUNNER_TEMP\lib\.git"
 
       - name: Salvar cache das bibliotecas
@@ -52,7 +60,15 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/lib
-          key: ${{ runner.os }}-lib-windows_x64-${{ steps.lib-revision.outputs.sha }}
+          key: ${{ runner.os }}-lib-windows_x64-${{ steps.lib-revision.outputs.sha }}-lfs-v2
+
+      - name: Validar biblioteca WebP em cache
+        shell: pwsh
+        run: |
+          $webpLib = Join-Path $env:RUNNER_TEMP "lib\webp\lib\webp.lib"
+          if (-not (Test-Path $webpLib)) {
+            throw "Biblioteca WebP ausente do cache de dependências: $webpLib"
+          }
 
       - name: Configurar
         shell: pwsh
