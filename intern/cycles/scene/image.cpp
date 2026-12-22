@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: Apache-2.0
  * Copyright 2011-2022 Blender Foundation */
 
+#include <cmath>
+
 #include "scene/image.h"
 #include "device/device.h"
 #include "scene/colorspace.h"
@@ -28,15 +30,19 @@ CCL_NAMESPACE_BEGIN
 namespace {
 
 /* Some helpers to silence warning in templated function. */
-bool isfinite(uchar /*value*/)
+template<typename T> bool isfinite_image(T value)
+{
+  return std::isfinite(value);
+}
+bool isfinite_image(uchar /*value*/)
 {
   return true;
 }
-bool isfinite(half /*value*/)
+bool isfinite_image(half /*value*/)
 {
   return true;
 }
-bool isfinite(uint16_t /*value*/)
+bool isfinite_image(uint16_t /*value*/)
 {
   return true;
 }
@@ -629,8 +635,8 @@ bool ImageManager::file_load_image(Image *img, int texture_limit)
     if (is_rgba) {
       for (size_t i = 0; i < num_pixels; i += 4) {
         StorageType *pixel = &pixels[i * 4];
-        if (!isfinite(pixel[0]) || !isfinite(pixel[1]) || !isfinite(pixel[2]) ||
-            !isfinite(pixel[3])) {
+        if (!isfinite_image(pixel[0]) || !isfinite_image(pixel[1]) || !isfinite_image(pixel[2]) ||
+            !isfinite_image(pixel[3])) {
           pixel[0] = 0;
           pixel[1] = 0;
           pixel[2] = 0;
@@ -641,7 +647,7 @@ bool ImageManager::file_load_image(Image *img, int texture_limit)
     else {
       for (size_t i = 0; i < num_pixels; ++i) {
         StorageType *pixel = &pixels[i];
-        if (!isfinite(pixel[0])) {
+        if (!isfinite_image(pixel[0])) {
           pixel[0] = 0;
         }
       }
