@@ -1,6 +1,8 @@
 // Testes do Fanatic UI (Módulo 5).
 #include <chrono>
 #include <cstdio>
+#include <fstream>
+#include <sstream>
 #include <thread>
 
 #include "FUI_Presets.h"
@@ -19,7 +21,14 @@ static void test_bindings_layout()
   UIManager ui;
   ui.set_screen_size(1280, 720);
   build_hud(ui);
+  build_hud_editor(ui);
+  CHECK(W(ui, "HUDEditor", "Add_Text") != nullptr);
+  CHECK(W(ui, "HUDEditor", "SaveLayout") != nullptr);
   ui.show("HUD");
+  CHECK(!W(ui, "HUD", "HealthBar")->visible);
+  CHECK(!W(ui, "HUD", "AmmoText")->visible && !W(ui, "HUD", "CoinsText")->visible &&
+        !W(ui, "HUD", "ScoreText")->visible);
+  CHECK(W(ui, "HUD", "StaminaBar")->visible && W(ui, "HUD", "Crosshair")->visible);
   int hits = 0;
   ui.vars.subscribe("Health", [&](const Value &) { hits++; });
   ui.vars.set("Health", 80);
@@ -52,6 +61,11 @@ static void test_bindings_layout()
   ui.update(0.0f);
   CHECK(W(ui, "HUD", "HealthBar")->rect.w > r1440.w * 1.4f);
   ui.set_user_scale(1.0f);
+
+  const size_t bindings_before_delete = ui.vars.subscriber_count();
+  CHECK(ui.remove_widget("HUD", "HealthBar"));
+  CHECK(ui.vars.subscriber_count() == bindings_before_delete - 2);
+  ui.vars.set("Health", 5);
 
   /* Remover a tela solta as assinaturas (sem vazamento). */
   const size_t before = ui.vars.subscriber_count();
@@ -136,6 +150,24 @@ static void test_text_and_settings()
   CHECK(b.load_screen_text(t, &err));
   CHECK(b.screen("MainMenu") && b.screen("MainMenu")->root->find("Title")->text == "Meu \"Jogo\"");
   CHECK(b.screen_to_text("MainMenu") == t); /* ida e volta idêntica */
+
+  a.vars.set("Health", 10);
+  a.vars.set("Ammo", 7);
+  a.vars.set("MagSize", 30);
+  a.vars.set_text("Interact.Prompt", "[E] Abrir");
+  b.vars.set("Health", 10);
+  b.vars.set("Ammo", 7);
+  b.vars.set("MagSize", 30);
+  b.vars.set_text("Interact.Prompt", "[E] Abrir");
+  const std::string hud_layout = a.screen_to_text("HUD");
+  CHECK(b.load_screen_text(hud_layout, &err));
+  CHECK(b.screen("HUD")->root->find("AmmoText")->text == "7 / 30");
+  CHECK(b.screen("HUD")->root->find("InteractPrompt")->visible);
+  b.vars.set("Health", 80);
+  b.update(0.2f);
+  CHECK(near(b.screen("HUD")->root->find("HealthBar")->fill, 0.8f));
+  CHECK(b.screen("HUD")->root->find("HealthBar")->color.g > 0.15f);
+
   const std::string bad = "screen X\nw Button B2 - amin=zzz\n";
   CHECK(!b.load_screen_text(bad, &err) && err.find("linha 2") == 0 && !b.screen("X"));
   CHECK(!b.load_screen_text("screen Y\nw Botao N - \n", &err));
@@ -158,6 +190,49 @@ static void test_text_and_settings()
   st3.data.quality = 0;
   st3.apply(&au, nullptr);
   CHECK(gfx == 2 && near(au.group_volume("sfx"), 0.25f));
+}
+
+static void test_hud_config_file()
+{
+  std::ifstream file("fanatic_hud.layout", std::ios::binary);
+  std::ostringstream contents;
+  contents << file.rdbuf();
+  UIManager ui;
+  ui.vars.set("Health", 80);
+  ui.vars.set("Stamina", 50);
+  ui.vars.set("Ammo", 7);
+  ui.vars.set("MagSize", 30);
+  std::string error;
+  CHECK(file.good() && ui.load_screen_text(contents.str(), &error));
+  CHECK(near(ui.screen("HUD")->root->find("HealthBar")->fill, 0.8f));
+  CHECK(ui.screen("HUD")->root->find("StaminaBar")->visible);
+  CHECK(!ui.screen("HUD")->root->find("HealthBar")->visible);
+  CHECK(ui.screen("HUD")->root->find("AmmoText")->text == "7 / 30");
+}
+
+static void test_pause_config_file()
+{
+  std::ifstream file("fanatic_pause.layout", std::ios::binary);
+  std::ostringstream contents;
+  contents << file.rdbuf();
+  UIManager ui;
+  build_pause_menu(ui);
+  Widget *pause = ui.screen("Pause")->root.get();
+  for (const char *name : {"Save", "Load"}) {
+    Widget *button = pause->add(WidgetType::Button, name);
+    button->click_event = name == std::string("Save") ? "goto:SaveSlots" : "goto:LoadSlots";
+  }
+  std::string error;
+  CHECK(file.good() && ui.load_screen_text(contents.str(), &error));
+  pause = ui.screen("Pause")->root.get();
+  const char *names[] = {"Resume", "EditHUD", "Save", "Load", "Settings", "Exit"};
+  const float y[] = {-160, -94, -28, 38, 104, 170};
+  for (int i = 0; i < 6; i++) {
+    Widget *button = pause->find(names[i]);
+    CHECK(button && button->visible);
+    CHECK(button && near((button->offset_min.y + button->offset_max.y) * 0.5f, y[i]));
+  }
+  CHECK(pause->find("EditHUD")->click_event == "goto:HUDEditor");
 }
 
 static void test_glue()
@@ -264,6 +339,8 @@ int main()
   test_bindings_layout();
   test_menu_input();
   test_text_and_settings();
+  test_hud_config_file();
+  test_pause_config_file();
   test_glue();
   std::printf("%d verificações, %d falhas\n", g_n, g_fail);
   return g_fail ? 1 : 0;

@@ -3,8 +3,12 @@
 #include "KX_FanaticBridge.h"
 
 #include <cstdio>
+#include <fstream>
+#include <functional>
 #include <memory>
+#include <sstream>
 #include <string>
+#include <unordered_map>
 
 #include "BLF_api.h"
 #include "DRW_render.h"
@@ -37,12 +41,155 @@ static RAS_ICanvas::RAS_MouseState g_old_mouse = RAS_ICanvas::MOUSE_INVISIBLE;
 static bool g_warned = false;
 static float g_elapsed = 0.0f;
 static float g_next_report = 5.0f;
+static constexpr const char *kHudLayoutPath = "fanatic_hud.layout";
+static bool g_hud_editor_active = false;
+static bool g_hud_dragging = false;
+static fui::Widget *g_hud_selected = nullptr;
+static fui::Vec2 g_hud_last_mouse;
+static std::unordered_map<fui::Widget *, bool> g_hud_editor_visibility;
+
+static void visit_widgets(fui::Widget *root, const std::function<void(fui::Widget *)> &fn)
+{
+  if (!root) return;
+  fn(root);
+  for (auto &child : root->children) visit_widgets(child.get(), fn);
+}
+
+static void update_editor_selection_label()
+{
+  if (fui::Screen *editor = g_ui ? g_ui->screen("HUDEditor") : nullptr) {
+    if (fui::Widget *label = editor->root->find("Selection")) {
+      if (!g_hud_selected) {
+        label->text = "Selecionado: nenhum";
+      }
+      else {
+        const auto it = g_hud_editor_visibility.find(g_hud_selected);
+        const bool visible = it == g_hud_editor_visibility.end() || it->second;
+        label->text = "Selecionado: " + g_hud_selected->name + (visible ? " (visível)" : " (oculto)");
+      }
+    }
+  }
+}
+
+static void begin_hud_editor()
+{
+  if (g_hud_editor_active || !g_ui) return;
+  fui::Screen *hud = g_ui->screen("HUD");
+  if (!hud) return;
+  g_hud_editor_visibility.clear();
+  visit_widgets(hud->root.get(), [](fui::Widget *widget) {
+    if (widget->parent) {
+      g_hud_editor_visibility[widget] = widget->visible;
+      widget->visible = true;
+    }
+  });
+  g_hud_selected = nullptr;
+  g_hud_dragging = false;
+  g_hud_editor_active = true;
+  update_editor_selection_label();
+}
+
+static void finish_hud_editor()
+{
+  if (!g_hud_editor_active) return;
+  for (const auto &entry : g_hud_editor_visibility) {
+    entry.first->visible = entry.second;
+  }
+  g_hud_editor_visibility.clear();
+  g_hud_selected = nullptr;
+  g_hud_dragging = false;
+  g_hud_editor_active = false;
+}
+
+static bool save_hud_layout()
+{
+  fui::Screen *hud = g_ui ? g_ui->screen("HUD") : nullptr;
+  if (!hud) return false;
+  visit_widgets(hud->root.get(), [](fui::Widget *widget) {
+    if (!widget->parent) return;
+    const auto it = g_hud_editor_visibility.find(widget);
+    if (it != g_hud_editor_visibility.end()) widget->visible = it->second;
+  });
+  const std::string layout = g_ui->screen_to_text("HUD");
+  std::ofstream output(kHudLayoutPath, std::ios::binary | std::ios::trunc);
+  if (!output || !(output << layout)) {
+    visit_widgets(hud->root.get(), [](fui::Widget *widget) {
+      if (widget->parent) widget->visible = true;
+    });
+    g_ui->notify(std::string("Não foi possível salvar ") + kHudLayoutPath);
+    std::printf("[Fanatic] erro ao salvar layout do HUD: %s\n", kHudLayoutPath);
+    return false;
+  }
+  output.close();
+  const bool saved = !output.fail();
+  visit_widgets(hud->root.get(), [](fui::Widget *widget) {
+    if (widget->parent) widget->visible = true;
+  });
+  if (saved) {
+    g_ui->notify(std::string("HUD salvo em ") + kHudLayoutPath);
+    return true;
+  }
+  g_ui->notify(std::string("Erro ao finalizar ") + kHudLayoutPath);
+  return false;
+}
+
+static fui::Widget *hud_widget_at(fui::Widget *root, fui::Vec2 point)
+{
+  if (!root || !root->visible) return nullptr;
+  for (size_t i = root->children.size(); i-- > 0;) {
+    if (fui::Widget *hit = hud_widget_at(root->children[i].get(), point)) return hit;
+  }
+  return root->parent && root->rect.contains(point) ? root : nullptr;
+}
+
+static bool editor_control_at(fui::Vec2 point)
+{
+  fui::Screen *editor = g_ui ? g_ui->screen("HUDEditor") : nullptr;
+  if (!editor) return false;
+  bool hit = false;
+  visit_widgets(editor->root.get(), [&](fui::Widget *widget) {
+    hit |= widget->focusable() && widget->rect.contains(point);
+  });
+  return hit;
+}
+
+static void add_hud_widget(fui::WidgetType type)
+{
+  fui::Screen *hud = g_ui ? g_ui->screen("HUD") : nullptr;
+  if (!hud) return;
+  static int next_id = 1;
+  const char *type_name[] = {"Panel", "Text", "Image", "Button", "ProgressBar", "Crosshair", "Toggle", "Slider"};
+  std::string name;
+  do {
+    name = "Custom" + std::string(type_name[(int)type]) + std::to_string(next_id++);
+  } while (hud->root->find(name));
+  fui::Widget *widget = hud->root->add(type, name);
+  widget->set_fixed({0.5f, 0.5f}, {0.5f, 0.5f}, {0, 0}, {type == fui::WidgetType::Crosshair ? 32.0f : 220.0f, 44.0f});
+  if (type == fui::WidgetType::Text || type == fui::WidgetType::Button ||
+      type == fui::WidgetType::Toggle) {
+    widget->text = name;
+  }
+  if (type == fui::WidgetType::ProgressBar) widget->fill = 0.65f;
+  g_hud_editor_visibility[widget] = true;
+  g_hud_selected = widget;
+  update_editor_selection_label();
+}
+
+static void delete_selected_hud_widget()
+{
+  if (!g_hud_selected || !g_hud_selected->parent) return;
+  const std::string name = g_hud_selected->name;
+  visit_widgets(g_hud_selected, [](fui::Widget *widget) { g_hud_editor_visibility.erase(widget); });
+  if (g_ui->remove_widget("HUD", name)) g_hud_selected = nullptr;
+  update_editor_selection_label();
+}
 
 static void create_ui()
 {
   g_ui = std::make_unique<fui::UIManager>();
   fui::build_hud(*g_ui);
   fui::build_pause_menu(*g_ui);
+  fui::build_hud_editor(*g_ui);
   if (fui::Screen *menu = g_ui->screen("Pause")) {
     /* Ainda sem destino: ficam escondidos. */
     for (const char *name : {"Settings", "MainMenu"}) {
@@ -62,7 +209,47 @@ static void create_ui()
   g_ui->vars.set("MagSize", 0.0);
   g_ui->vars.set("Coins", 0.0);
   g_ui->vars.set("Score", 0.0);
+  std::ifstream layout_file(kHudLayoutPath, std::ios::binary);
+  if (layout_file) {
+    std::ostringstream contents;
+    contents << layout_file.rdbuf();
+    std::string error;
+    if (!g_ui->load_screen_text(contents.str(), &error)) {
+      std::printf("[Fanatic] layout do HUD inválido (%s): %s\n", kHudLayoutPath, error.c_str());
+    }
+  }
   fui::build_loading_screen(*g_ui, g_runtime->scenes.loading_config);
+  fui::Screen *editor = g_ui->screen("HUDEditor");
+  if (editor) {
+    const fui::WidgetType types[] = {fui::WidgetType::Panel,
+                                     fui::WidgetType::Text,
+                                     fui::WidgetType::Image,
+                                     fui::WidgetType::Button,
+                                     fui::WidgetType::ProgressBar,
+                                     fui::WidgetType::Crosshair,
+                                     fui::WidgetType::Toggle,
+                                     fui::WidgetType::Slider};
+    const char *names[] = {"Panel", "Text", "Image", "Button", "ProgressBar", "Crosshair", "Toggle", "Slider"};
+    for (size_t i = 0; i < 8; i++) {
+      if (fui::Widget *button = editor->root->find(std::string("Add_") + names[i])) {
+        button->on_click = [type = types[i]](fui::Widget &) { add_hud_widget(type); };
+      }
+    }
+    if (fui::Widget *button = editor->root->find("ToggleSelected")) {
+      button->on_click = [](fui::Widget &) {
+        if (!g_hud_selected) return;
+        bool &visible = g_hud_editor_visibility[g_hud_selected];
+        visible = !visible;
+        update_editor_selection_label();
+      };
+    }
+    if (fui::Widget *button = editor->root->find("DeleteSelected")) {
+      button->on_click = [](fui::Widget &) { delete_selected_hud_widget(); };
+    }
+    if (fui::Widget *button = editor->root->find("SaveLayout")) {
+      button->on_click = [](fui::Widget &) { save_hud_layout(); };
+    }
+  }
   g_ui->show("HUD");
 }
 
@@ -120,16 +307,61 @@ static void feed_input(SCA_IInputDevice *device, RAS_ICanvas *canvas)
         float(device->GetInput(SCA_IInputDevice::MOUSEY).m_values.back())};
     const bool down = held(device, SCA_IInputDevice::LEFTMOUSE);
     g_ui->set_screen_size(float(canvas->GetWidth()), float(canvas->GetHeight()));
-    g_ui->pointer_move(mouse);
-    if (down && !g_mouse_was_down) {
-      g_ui->pointer_down(mouse);
+    const bool editing_hud = g_ui->is_visible("HUDEditor");
+    if (editing_hud && !g_hud_editor_active) begin_hud_editor();
+    else if (!editing_hud && g_hud_editor_active) finish_hud_editor();
+
+    if (editing_hud) {
+      if (down && !g_mouse_was_down) {
+        g_ui->pointer_move(mouse);
+        if (editor_control_at(mouse)) {
+          g_ui->pointer_down(mouse);
+        }
+        else {
+          g_hud_selected = hud_widget_at(g_ui->screen("HUD")->root.get(), mouse);
+          g_hud_dragging = g_hud_selected != nullptr;
+          g_hud_last_mouse = mouse;
+          update_editor_selection_label();
+        }
+      }
+      else if (down && g_mouse_was_down && g_hud_dragging && g_hud_selected) {
+        const float scale = g_ui->ui_scale();
+        const float dx = (mouse.x - g_hud_last_mouse.x) / scale;
+        const float dy = (mouse.y - g_hud_last_mouse.y) / scale;
+        g_hud_selected->offset_min.x += dx;
+        g_hud_selected->offset_max.x += dx;
+        g_hud_selected->offset_min.y += dy;
+        g_hud_selected->offset_max.y += dy;
+        g_hud_last_mouse = mouse;
+      }
+      else if (down) {
+        g_ui->pointer_move(mouse);
+      }
+      else if (g_mouse_was_down) {
+        if (g_hud_dragging) {
+          g_hud_dragging = false;
+        }
+        else {
+          g_ui->pointer_up(mouse);
+        }
+      }
+      else {
+        g_ui->pointer_move(mouse);
+      }
     }
-    else if (!down && g_mouse_was_down) {
-      g_ui->pointer_up(mouse);
+    else {
+      g_ui->pointer_move(mouse);
+      if (down && !g_mouse_was_down) {
+        g_ui->pointer_down(mouse);
+      }
+      else if (!down && g_mouse_was_down) {
+        g_ui->pointer_up(mouse);
+      }
     }
     g_mouse_was_down = down;
   }
   else {
+    finish_hud_editor();
     g_mouse_was_down = false;
   }
 }
@@ -170,7 +402,17 @@ void KX_FanaticDraw(int width, int height)
     return;
   }
   g_ui->set_screen_size(float(width), float(height));
-  const auto commands = g_ui->build_draw_list();
+  auto commands = g_ui->build_draw_list();
+  if (g_hud_editor_active && g_hud_selected) {
+    fui::DrawCmd selection;
+    selection.kind = fui::DrawCmd::Outline;
+    selection.rect = {g_hud_selected->rect.x - 3,
+                      g_hud_selected->rect.y - 3,
+                      g_hud_selected->rect.w + 6,
+                      g_hud_selected->rect.h + 6};
+    selection.color = {1.0f, 0.85f, 0.1f, 1.0f};
+    commands.push_back(selection);
+  }
 
   DRW_state_reset();
   GPU_matrix_reset();
@@ -300,6 +542,9 @@ void KX_FanaticStop()
   g_exit = false;
   g_mouse_was_down = false;
   g_was_paused = false;
+  finish_hud_editor();
+  g_hud_selected = nullptr;
+  g_hud_editor_visibility.clear();
   if (g_runtime) {
     g_runtime->stop();
     g_runtime.reset();

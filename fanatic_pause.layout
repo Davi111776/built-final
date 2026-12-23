@@ -1,0 +1,10 @@
+# fanatic ui v1
+screen Pause layer=20 modal=1 interactive=1 safe=1
+w Panel Background Root amin=0,0 amax=1,1 omin=0,0 omax=0,0 color=1,1,1,1 bg=0.04,0.04,0.07,0.6 fs=24 scale=1 align=1 fill=1 val=0 vmin=0 vmax=1 checked=0 visible=1 enabled=1 alpha=1
+w Text Title Root amin=0.5,0 amax=0.5,0 omin=-400,70 omax=400,134 color=1,1,1,1 bg=0,0,0,0 fs=56 scale=1 align=1 fill=1 val=0 vmin=0 vmax=1 checked=0 visible=1 enabled=1 alpha=1 text="Pausado"
+w Button Resume Root amin=0.5,0.5 amax=0.5,0.5 omin=-160,-186 omax=160,-134 color=1,1,1,1 bg=0.18,0.18,0.24,0.92 fs=28 scale=1 align=1 fill=1 val=0 vmin=0 vmax=1 checked=0 visible=1 enabled=1 alpha=1 text="Continuar" click="game:resume"
+w Button EditHUD Root amin=0.5,0.5 amax=0.5,0.5 omin=-160,-120 omax=160,-68 color=1,1,1,1 bg=0.18,0.18,0.24,0.92 fs=28 scale=1 align=1 fill=1 val=0 vmin=0 vmax=1 checked=0 visible=1 enabled=1 alpha=1 text="Editar HUD" click="goto:HUDEditor"
+w Button Save Root amin=0.5,0.5 amax=0.5,0.5 omin=-160,-54 omax=160,-2 color=1,1,1,1 bg=0.18,0.18,0.24,0.92 fs=28 scale=1 align=1 fill=1 val=0 vmin=0 vmax=1 checked=0 visible=1 enabled=1 alpha=1 text="Salvar jogo" click="goto:SaveSlots"
+w Button Load Root amin=0.5,0.5 amax=0.5,0.5 omin=-160,12 omax=160,64 color=1,1,1,1 bg=0.18,0.18,0.24,0.92 fs=28 scale=1 align=1 fill=1 val=0 vmin=0 vmax=1 checked=0 visible=1 enabled=1 alpha=1 text="Carregar jogo" click="goto:LoadSlots"
+w Button Settings Root amin=0.5,0.5 amax=0.5,0.5 omin=-160,78 omax=160,130 color=1,1,1,1 bg=0.18,0.18,0.24,0.92 fs=28 scale=1 align=1 fill=1 val=0 vmin=0 vmax=1 checked=0 visible=1 enabled=1 alpha=1 text="Configurações" click="goto:Settings"
+w Button Exit Root amin=0.5,0.5 amax=0.5,0.5 omin=-160,144 omax=160,196 color=1,1,1,1 bg=0.18,0.18,0.24,0.92 fs=28 scale=1 align=1 fill=1 val=0 vmin=0 vmax=1 checked=0 visible=1 enabled=1 alpha=1 text="Sair" click="game:exit"

@@ -40,9 +40,31 @@ static void write_widget(const Widget &w, std::ostringstream &o)
     o << "w " << kTypes[(int)w.type] << ' ' << w.name << ' ' << w.parent->name << " amin=" << v2(w.anchor_min)
       << " amax=" << v2(w.anchor_max) << " omin=" << v2(w.offset_min) << " omax=" << v2(w.offset_max)
       << " color=" << c4(w.color) << " bg=" << c4(w.bg) << " fs=" << f2(w.font_size)
-      << " align=" << (int)w.align << " fill=" << f2(w.fill) << " val=" << f2(w.value) << " vmin=" << f2(w.min_value)
+      << " scale=" << f2(w.scale) << " align=" << (int)w.align << " fill=" << f2(w.fill)
+      << " val=" << f2(w.value) << " vmin=" << f2(w.min_value)
       << " vmax=" << f2(w.max_value) << " checked=" << (int)w.checked << " visible=" << (int)w.visible
       << " enabled=" << (int)w.enabled << " alpha=" << f2(w.alpha);
+    if (!w.fill_binding_var.empty()) {
+      o << " fillvar=" << quote(w.fill_binding_var) << " fillmin=" << f2(w.fill_binding_min)
+        << " fillmax=" << f2(w.fill_binding_max);
+    }
+    if (!w.text_binding_vars.empty()) {
+      std::string vars;
+      for (const std::string &var : w.text_binding_vars) {
+        if (!vars.empty()) vars += '|';
+        vars += var;
+      }
+      o << " textvars=" << quote(vars) << " textfmt=" << quote(w.text_binding_format);
+    }
+    if (!w.visible_binding_var.empty()) {
+      o << " visiblevar=" << quote(w.visible_binding_var)
+        << " visibleinvert=" << (int)w.visible_binding_invert;
+    }
+    if (w.has_color_below_binding) {
+      o << " colorvar=" << quote(w.color_below_binding_var)
+        << " colorthreshold=" << f2((float)w.color_below_threshold)
+        << " colorbelow=" << c4(w.color_below_color) << " colornormal=" << c4(w.color_below_normal);
+    }
     if (!w.text.empty()) o << " text=" << quote(w.text);
     if (!w.image.empty()) o << " image=" << quote(w.image);
     if (!w.click_event.empty()) o << " click=" << quote(w.click_event);
@@ -196,6 +218,7 @@ bool UIManager::load_screen_text(const std::string &text, std::string *error)
         else if (k == "color") ok = p4(v, w->color);
         else if (k == "bg") ok = p4(v, w->bg);
         else if (k == "fs") ok = pf(v, w->font_size);
+        else if (k == "scale") ok = pf(v, w->scale);
         else if (k == "align") { ok = pf(v, f) && f >= 0 && f <= 2; w->align = (TextAlign)(int)f; }
         else if (k == "fill") ok = pf(v, w->fill);
         else if (k == "val") ok = pf(v, w->value);
@@ -210,12 +233,52 @@ bool UIManager::load_screen_text(const std::string &text, std::string *error)
         else if (k == "click") w->click_event = v;
         else if (k == "change") w->change_event = v;
         else if (k == "bindvar") w->bind_var = v;
+        else if (k == "fillvar") w->fill_binding_var = v;
+        else if (k == "fillmin") ok = pf(v, w->fill_binding_min);
+        else if (k == "fillmax") ok = pf(v, w->fill_binding_max);
+        else if (k == "textvars") {
+          size_t start = 0;
+          while (start <= v.size()) {
+            const size_t end = v.find('|', start);
+            const std::string var = v.substr(start, end == std::string::npos ? end : end - start);
+            if (var.empty() || w->text_binding_vars.size() == 10) {
+              ok = false;
+              break;
+            }
+            w->text_binding_vars.push_back(var);
+            if (end == std::string::npos) break;
+            start = end + 1;
+          }
+        }
+        else if (k == "textfmt") w->text_binding_format = v;
+        else if (k == "visiblevar") w->visible_binding_var = v;
+        else if (k == "visibleinvert") {
+          ok = (v == "0" || v == "1");
+          w->visible_binding_invert = v == "1";
+        }
+        else if (k == "colorvar") w->color_below_binding_var = v;
+        else if (k == "colorthreshold") {
+          ok = pf(v, f);
+          w->color_below_threshold = f;
+        }
+        else if (k == "colorbelow") {
+          ok = p4(v, w->color_below_color);
+          w->has_color_below_binding = ok;
+        }
+        else if (k == "colornormal") ok = p4(v, w->color_below_normal);
         else if (k == "navup") w->nav[0] = v;
         else if (k == "navdown") w->nav[1] = v;
         else if (k == "navleft") w->nav[2] = v;
         else if (k == "navright") w->nav[3] = v;
         else return fail(ln, "chave desconhecida: " + k);
         if (!ok) return fail(ln, "valor inválido em " + k);
+      }
+      if ((!w->fill_binding_var.empty() && w->fill_binding_min == w->fill_binding_max) ||
+          (!w->text_binding_vars.empty() && w->text_binding_format.empty()) ||
+          (w->has_color_below_binding && w->color_below_binding_var.empty()) ||
+          (!w->has_color_below_binding && !w->color_below_binding_var.empty()) ||
+          (!w->bind_var.empty() && w->type != WidgetType::Slider && w->type != WidgetType::Toggle)) {
+        return fail(ln, "binding inválido no widget " + w->name);
       }
     }
     else {
@@ -231,11 +294,31 @@ bool UIManager::load_screen_text(const std::string &text, std::string *error)
   s->use_safe_area = tmp->use_safe_area;
   s->root = std::move(tmp->root);
   std::vector<Widget *> st{s->root.get()};
+  std::vector<Widget *> widgets;
   while (!st.empty()) { /* reaponta para a tela definitiva */
     Widget *w = st.back();
     st.pop_back();
     w->screen = s;
+    widgets.push_back(w);
     for (auto &c : w->children) st.push_back(c.get());
+  }
+  for (Widget *w : widgets) {
+    if (!w->fill_binding_var.empty()) {
+      bind_fill(name, w->name, w->fill_binding_var, w->fill_binding_min, w->fill_binding_max);
+    }
+    if (!w->text_binding_vars.empty()) {
+      bind_text(name, w->name, w->text_binding_vars, w->text_binding_format);
+    }
+    if (!w->visible_binding_var.empty()) {
+      bind_visible(name, w->name, w->visible_binding_var, w->visible_binding_invert);
+    }
+    if (w->has_color_below_binding) {
+      w->color = w->color_below_normal;
+      bind_color_below(name, w->name, w->color_below_binding_var, w->color_below_threshold, w->color_below_color);
+    }
+    if (!w->bind_var.empty()) {
+      bind_value(name, w->name, w->bind_var);
+    }
   }
   if (was_visible) show(name);
   return true;

@@ -4,11 +4,16 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <set>
 #include <vector>
 
+#include "BKE_main.h"
+#include "BLI_listbase.h"
 #include "DNA_ID.h"
+#include "DNA_image_types.h"
 #include "DNA_light_types.h"
 #include "DNA_scene_types.h"
+#include "GPU_texture.h"
 
 #include "EXP_FloatValue.h"
 #include "FR_Lighting.h"
@@ -105,10 +110,11 @@ static void button(fui::Widget *root, const char *name, const char *event, float
   b->set_fixed({0.5f, 0.5f}, {0.5f, 0.5f}, {0.0f, y}, {360.0f, 52.0f});
 }
 
-void KX_FanaticGraphics::setup(fui::UIManager &ui, const std::string &prefs_file)
+void KX_FanaticGraphics::setup(fui::UIManager &ui, const std::string &prefs_file, Main *bmain)
 {
   ui_ = &ui;
   prefs_file_ = prefs_file;
+  bmain_ = bmain;
   fsv::PrefsStore prefs;
   prefs.load(prefs_file_);
   profile_ = Profile(std::clamp(int(prefs.get("profile").as_int(High)), 0, 2));
@@ -126,9 +132,12 @@ void KX_FanaticGraphics::setup(fui::UIManager &ui, const std::string &prefs_file
     button(root, "Back", "back", 170.0f);
   }
   if (fui::Screen *hud = ui.screen("HUD")) {
-    fui::Widget *text = hud->root->add(fui::WidgetType::Text, "FpsText");
-    text->font_size = 18;
-    text->set_fixed({0.0f, 0.0f}, {0.0f, 0.0f}, {20.0f, 20.0f}, {260.0f, 30.0f});
+    fui::Widget *text = hud->root->find("FpsText");
+    if (!text) {
+      text = hud->root->add(fui::WidgetType::Text, "FpsText");
+      text->font_size = 18;
+      text->set_fixed({0.0f, 0.0f}, {0.0f, 0.0f}, {20.0f, 20.0f}, {260.0f, 30.0f});
+    }
   }
   refresh_menu();
 }
@@ -140,7 +149,7 @@ void KX_FanaticGraphics::refresh_menu()
     return;
   }
   const char *names[] = {"Low", "Medium", "High"};
-  const char *labels[] = {"Qualidade baixa", "Qualidade média", "Qualidade alta"};
+  const char *labels[] = {"Qualidade baixa", "Qualidade média", "Qualidade ultra"};
   for (int i = 0; i < 3; i++) {
     if (fui::Widget *b = s->root->find(names[i])) {
       b->text = i == profile_ ? std::string("> ") + labels[i] + " <" : labels[i];
@@ -199,10 +208,11 @@ void KX_FanaticGraphics::bind(KX_Scene *scene)
   apply_profile();
 }
 
-/* Alta = exatamente o que o .blend pede; os outros perfis só reduzem. */
+/* Ultra = exatamente o que o .blend pede; os outros perfis só reduzem. */
 void KX_FanaticGraphics::apply_profile()
 {
   if (!data_) {
+    apply_texture_profile();
     return;
   }
   SceneEEVEE &e = data_->eevee;
@@ -234,6 +244,145 @@ void KX_FanaticGraphics::apply_profile()
   }
   scene_->AppendToIdsToUpdateInAllRenderPasses(&data_->id, ID_RECALC_COPY_ON_WRITE);
   light_timer_ = 0.0f; /* reavalia as luzes já */
+  apply_texture_profile();
+}
+
+void KX_FanaticGraphics::restore_texture_profile()
+{
+  if (!bmain_) {
+    for (const TextureOverride &override : texture_overrides_) {
+      GPU_texture_free(override.original);
+    }
+    texture_overrides_.clear();
+    return;
+  }
+  std::set<Image *> current_images;
+  LISTBASE_FOREACH (Image *, image, &bmain_->images) {
+    current_images.insert(image);
+  }
+  for (const TextureOverride &override : texture_overrides_) {
+    if (current_images.count(override.image)) {
+      GPUTexture *&slot = override.image->gputexture[TEXTARGET_2D][override.eye];
+      if (slot == override.view) {
+        slot = override.original;
+        GPU_texture_free(override.view);
+        continue;
+      }
+    }
+    GPU_texture_free(override.original);
+  }
+  texture_overrides_.clear();
+}
+
+void KX_FanaticGraphics::apply_texture_profile()
+{
+  if (!bmain_) {
+    return;
+  }
+  const int mip_start = profile_ == Low ? 2 : profile_ == Medium ? 1 : 0;
+  if (mip_start == 0) {
+    restore_texture_profile();
+    return;
+  }
+
+  std::set<Image *> current_images;
+  LISTBASE_FOREACH (Image *, image, &bmain_->images) {
+    current_images.insert(image);
+    for (int eye = 0; eye < 2; eye++) {
+      GPUTexture *&slot = image->gputexture[TEXTARGET_2D][eye];
+      auto existing = std::find_if(texture_overrides_.begin(),
+                                   texture_overrides_.end(),
+                                   [image, eye](const TextureOverride &item) {
+                                     return item.image == image && item.eye == eye;
+                                   });
+      if (existing != texture_overrides_.end()) {
+        if (slot != existing->view) {
+          GPU_texture_free(existing->original);
+          texture_overrides_.erase(existing);
+        }
+        else {
+          const int mip_count = GPU_texture_mip_count(existing->original);
+          if (mip_count <= 1) {
+            slot = existing->original;
+            GPU_texture_free(existing->view);
+            texture_overrides_.erase(existing);
+            continue;
+          }
+          const int texture_mip_start = std::min(mip_start, mip_count - 1);
+          if (existing->mip_start == texture_mip_start) {
+            continue;
+          }
+          if (!(GPU_texture_usage(existing->original) & GPU_TEXTURE_USAGE_MIP_SWIZZLE_VIEW)) {
+            if (logged_texture_view_failures_.insert(image).second) {
+              std::printf("[Fanatic] textura nao suporta limite de resolucao: %s\n", image->id.name + 2);
+            }
+            continue;
+          }
+          GPUTexture *view = GPU_texture_create_view("fanatic quality texture",
+                                                      existing->original,
+                                                      GPU_texture_format(existing->original),
+                                                      texture_mip_start,
+                                                      mip_count - texture_mip_start,
+                                                      0,
+                                                      1,
+                                                      false);
+          if (view) {
+            slot = view;
+            GPU_texture_free(existing->view);
+            existing->view = view;
+            existing->mip_start = texture_mip_start;
+          }
+          else if (logged_texture_view_failures_.insert(image).second) {
+            std::printf("[Fanatic] nao foi possivel limitar a resolucao da textura: %s\n",
+                        image->id.name + 2);
+          }
+          continue;
+        }
+      }
+      if (!slot) {
+        continue;
+      }
+      const int mip_count = GPU_texture_mip_count(slot);
+      if (mip_count <= 1) {
+        continue;
+      }
+      GPUTexture *original = slot;
+      const int texture_mip_start = std::min(mip_start, mip_count - 1);
+      if (!(GPU_texture_usage(original) & GPU_TEXTURE_USAGE_MIP_SWIZZLE_VIEW)) {
+        if (logged_texture_view_failures_.insert(image).second) {
+          std::printf("[Fanatic] textura nao suporta limite de resolucao: %s\n", image->id.name + 2);
+        }
+        continue;
+      }
+      GPUTexture *view = GPU_texture_create_view("fanatic quality texture",
+                                                  original,
+                                                  GPU_texture_format(original),
+                                                  texture_mip_start,
+                                                  mip_count - texture_mip_start,
+                                                  0,
+                                                  1,
+                                                  false);
+      if (view) {
+        slot = view;
+        texture_overrides_.push_back({image, eye, texture_mip_start, original, view});
+      }
+      else if (logged_texture_view_failures_.insert(image).second) {
+        std::printf("[Fanatic] nao foi possivel limitar a resolucao da textura: %s\n",
+                    image->id.name + 2);
+      }
+    }
+  }
+
+  for (auto it = texture_overrides_.begin(); it != texture_overrides_.end();) {
+    if (!current_images.count(it->image)) {
+      logged_texture_view_failures_.erase(it->image);
+      GPU_texture_free(it->original);
+      it = texture_overrides_.erase(it);
+    }
+    else {
+      ++it;
+    }
+  }
 }
 
 void KX_FanaticGraphics::release()
@@ -246,6 +395,7 @@ void KX_FanaticGraphics::release()
   profile_ = High;
   apply_profile();
   profile_ = chosen;
+  restore_texture_profile();
   restore_lights();
   RAS_2DFilterManager *filters = scene_->Get2DFilterManager();
   for (unsigned int pass : {kOutlinePass, kSunPass}) {
@@ -259,6 +409,7 @@ void KX_FanaticGraphics::release()
 
 void KX_FanaticGraphics::forget_scene()
 {
+  restore_texture_profile();
   if (data_) { /* só dados do Blender: a cena do jogo não existe mais */
     data_->eevee.flag = original_.flag;
     data_->eevee.taa_samples = original_.taa;
@@ -488,6 +639,11 @@ void KX_FanaticGraphics::update(float dt)
   if (light_timer_ <= 0.0f) {
     light_timer_ = 0.25f;
     update_lights();
+  }
+  texture_timer_ -= dt;
+  if (texture_timer_ <= 0.0f) {
+    texture_timer_ = 1.0f;
+    apply_texture_profile();
   }
   update_filters();
 }

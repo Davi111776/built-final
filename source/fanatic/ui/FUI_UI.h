@@ -111,6 +111,14 @@ class Widget {
   std::string nav[4];                     /* destino explícito por direção (nome) */
   std::string click_event, change_event;
   std::string bind_var;                   /* Slider/Toggle: variável de duas vias */
+  std::vector<int> binding_tokens;
+  std::string fill_binding_var, visible_binding_var, color_below_binding_var;
+  float fill_binding_min = 0.0f, fill_binding_max = 1.0f;
+  bool visible_binding_invert = false, has_color_below_binding = false;
+  double color_below_threshold = 0.0;
+  Color color_below_color, color_below_normal;
+  std::vector<std::string> text_binding_vars;
+  std::string text_binding_format;
   std::function<void(Widget &)> on_click, on_change;
 
   VisualState state = VisualState::Normal;
@@ -151,6 +159,7 @@ class UIManager {
   Screen *create_screen(const std::string &name, int layer = 0, bool modal = false, bool interactive = true);
   Screen *screen(const std::string &name);
   bool remove_screen(const std::string &name);
+  bool remove_widget(const std::string &screen, const std::string &widget);
   bool show(const std::string &name);
   bool hide(const std::string &name);
   bool is_visible(const std::string &name) const;
@@ -199,7 +208,7 @@ class UIManager {
   void update(float dt);
   std::vector<DrawCmd> build_draw_list();
 
-  /* --- Layout em texto (base do futuro editor) --- */
+  /* --- Layout em texto --- */
   std::string screen_to_text(const std::string &name) const;
   bool load_screen_text(const std::string &text, std::string *error = nullptr);
 

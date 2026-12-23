@@ -11,21 +11,25 @@
 #include <map>
 #include <set>
 #include <string>
+#include <vector>
 
 #include "FR_Metrics.h"
 #include "FUI_UI.h"
 
 class KX_Scene;
 class KX_LightObject;
+struct Main;
 struct Scene;
 struct Light;
+struct Image;
+struct GPUTexture;
 
 class KX_FanaticGraphics {
  public:
   ~KX_FanaticGraphics() { release(); }
 
   /** Cria a tela "Settings" e o texto de FPS; lê a escolha salva em `prefs_file`. */
-  void setup(fanatic::ui::UIManager &ui, const std::string &prefs_file);
+  void setup(fanatic::ui::UIManager &ui, const std::string &prefs_file, Main *bmain);
   /** Eventos "gfx:low|medium|high|fps". true = tratado. */
   bool handle_event(const std::string &ev);
   void bind(KX_Scene *scene);
@@ -41,6 +45,8 @@ class KX_FanaticGraphics {
     int flag, taa, samples_per_frame, cube, cascade, vol_tile, vol_samples;
   };
   void apply_profile();
+  void apply_texture_profile();
+  void restore_texture_profile();
   void update_lights();
   void update_filters();
   void restore_lights();
@@ -50,6 +56,7 @@ class KX_FanaticGraphics {
   fanatic::ui::UIManager *ui_ = nullptr;
   std::string prefs_file_;
   KX_Scene *scene_ = nullptr;
+  Main *bmain_ = nullptr;
   Scene *data_ = nullptr;
   Original original_{};
   Profile profile_ = High;
@@ -58,6 +65,16 @@ class KX_FanaticGraphics {
   std::set<KX_LightObject *> hidden_;
   std::map<Light *, int> light_modes_;
   float light_timer_ = 0.0f;
+  struct TextureOverride {
+    Image *image;
+    int eye;
+    int mip_start;
+    GPUTexture *original;
+    GPUTexture *view;
+  };
+  std::vector<TextureOverride> texture_overrides_;
+  std::set<Image *> logged_texture_view_failures_;
+  float texture_timer_ = 0.0f;
 
   fanatic::renderer::FrameTimeStats frames_{120};
   std::chrono::steady_clock::time_point last_{};

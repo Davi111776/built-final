@@ -32,12 +32,16 @@ void build_hud(UIManager &ui)
 
   Widget *hb = r->add(WidgetType::ProgressBar, "HealthBar");
   hb->set_fixed({0, 1}, {0, 1}, {24, -48}, {260, 18});
+  hb->visible = false;
   Widget *sb = r->add(WidgetType::ProgressBar, "StaminaBar");
   sb->set_fixed({0, 1}, {0, 1}, {24, -24}, {260, 10});
   sb->color = {0.95f, 0.8f, 0.2f, 1};
   make_text(r, "AmmoText", "", {1, 1}, {1, 1}, {-24, -24}, {200, 36}, 32, TextAlign::Right);
   make_text(r, "CoinsText", "", {0, 0}, {0, 0}, {24, 24}, {200, 28}, 24, TextAlign::Left);
   make_text(r, "ScoreText", "", {1, 0}, {1, 0}, {-24, 24}, {240, 28}, 24, TextAlign::Right);
+  r->find("AmmoText")->visible = false;
+  r->find("CoinsText")->visible = false;
+  r->find("ScoreText")->visible = false;
   Widget *ip = make_text(r, "InteractPrompt", "", {0.5f, 0.75f}, {0.5f, 0.5f}, {0, 0}, {420, 32}, 26);
   ip->bg = {0, 0, 0, 0.45f};
 
@@ -82,9 +86,57 @@ void build_pause_menu(UIManager &ui)
   Widget *r = s->root.get();
   const Vec2 sz{320, 52};
   make_button(r, "Resume", "Continuar", "game:resume", {0.5f, 0.5f}, {0.5f, 0.5f}, {0, -60}, sz);
-  make_button(r, "Settings", "Configurações", "goto:Settings", {0.5f, 0.5f}, {0.5f, 0.5f}, {0, 6}, sz);
-  make_button(r, "MainMenu", "Menu principal", "scene:MainMenu", {0.5f, 0.5f}, {0.5f, 0.5f}, {0, 72}, sz);
-  make_button(r, "Exit", "Sair do jogo", "game:exit", {0.5f, 0.5f}, {0.5f, 0.5f}, {0, 138}, sz);
+  make_button(r, "EditHUD", "Editar HUD", "goto:HUDEditor", {0.5f, 0.5f}, {0.5f, 0.5f}, {0, 6}, sz);
+  make_button(r, "Settings", "Configurações", "goto:Settings", {0.5f, 0.5f}, {0.5f, 0.5f}, {0, 72}, sz);
+  make_button(r, "MainMenu", "Menu principal", "scene:MainMenu", {0.5f, 0.5f}, {0.5f, 0.5f}, {0, 138}, sz);
+  make_button(r, "Exit", "Sair do jogo", "game:exit", {0.5f, 0.5f}, {0.5f, 0.5f}, {0, 204}, sz);
+}
+
+void build_hud_editor(UIManager &ui)
+{
+  Screen *s = ui.create_screen("HUDEditor", 25, true, true);
+  if (!s) return;
+  Widget *r = s->root.get();
+  Widget *bar = r->add(WidgetType::Panel, "Toolbar");
+  bar->set_fixed({0.5f, 0}, {0.5f, 0}, {0, 0}, {1280, 230});
+  bar->bg = {0.03f, 0.04f, 0.07f, 0.9f};
+  make_text(r, "Title", "Editor do HUD", {0.5f, 0}, {0.5f, 0}, {0, 12}, {500, 36}, 28);
+  make_text(r,
+            "Help",
+            "Arraste os elementos para posicionar. Adicione abaixo; ajuste detalhes no arquivo fanatic_hud.layout.",
+            {0.5f, 0},
+            {0.5f, 0},
+            {0, 48},
+            {1100, 28},
+            18);
+
+  const struct {
+    const char *name;
+    const char *label;
+  } types[] = {{"Panel", "Painel"},
+               {"Text", "Texto"},
+               {"Image", "Imagem"},
+               {"Button", "Botao"},
+               {"ProgressBar", "Barra"},
+               {"Crosshair", "Mira"},
+               {"Toggle", "Alternador"},
+               {"Slider", "Controle"}};
+  const float step = 136.0f;
+  for (int i = 0; i < 8; i++) {
+    make_button(r,
+                std::string("Add_") + types[i].name,
+                types[i].label,
+                "",
+                {0.5f, 0},
+                {0.5f, 0},
+                {(i - 3.5f) * step, 88},
+                {126, 42});
+  }
+  make_button(r, "ToggleSelected", "Mostrar/ocultar", "", {0.5f, 0}, {0.5f, 0}, {-360, 150}, {200, 44});
+  make_button(r, "DeleteSelected", "Excluir", "", {0.5f, 0}, {0.5f, 0}, {-120, 150}, {200, 44});
+  make_button(r, "SaveLayout", "Salvar layout", "", {0.5f, 0}, {0.5f, 0}, {120, 150}, {200, 44});
+  make_button(r, "Back", "Voltar", "back", {0.5f, 0}, {0.5f, 0}, {360, 150}, {200, 44});
+  make_text(r, "Selection", "Selecionado: nenhum", {0.5f, 0}, {0.5f, 0}, {0, 202}, {900, 28}, 18);
 }
 
 void build_credits(UIManager &ui, const std::string &text)
@@ -301,7 +353,8 @@ void UIRuntimeGlue::update(float dt)
   /* Pause */
   /* Submenus abertos a partir da pausa não podem ser cobertos por ela. */
   const bool submenu = ui_.is_visible("SaveSlots") || ui_.is_visible("LoadSlots") ||
-                       ui_.is_visible("Settings") || ui_.is_visible("Controls");
+                       ui_.is_visible("Settings") || ui_.is_visible("Controls") ||
+                       ui_.is_visible("HUDEditor");
   if (rt_.state() == runtime::RuntimeState::Paused && !ui_.is_visible("Pause") && !submenu &&
       ui_.screen("Pause")) {
     ui_.goto_screen("Pause");
