@@ -1,7 +1,7 @@
 # Módulo 5 — Fanatic UI, HUD e Menu System
 
 Código: `source/fanatic/ui` (alvo `bf_fanatic_ui`, depende só do runtime). Testes: `tests/fanatic/test_ui.cc`
-(66 verificações). MainMenu padrão: `scripts/addons/fanatic_studio/runtime_data.py` + operador de criar projeto.
+(80 verificações). MainMenu padrão: `scripts/addons/fanatic_studio/runtime_data.py` + operador de criar projeto.
 
 ## Estado
 | Item | Estado | Observação |
@@ -13,7 +13,7 @@ Código: `source/fanatic/ui` (alvo `bf_fanatic_ui`, depende só do runtime). Tes
 | Mouse, touch (ponteiro), teclado e gamepad (navegação espacial, slider por direcional) | ✅ | ações `UIUp/Down/Left/Right/Accept/Cancel` |
 | HUD padrão (mira, vida, stamina, munição, moedas, pontos, prompt de interação) + notificações | ✅ | |
 | MainMenu, Pause, Settings, Controls, Credits, Loading como telas editáveis | ✅ | pilha de menus, "voltar", Cancel |
-| Settings: áudio, UI, mouse, acessibilidade, qualidade, resolução; salvar/carregar | ✅ | resolução/qualidade só **notificam** `on_graphics_changed` |
+| Settings: áudio, UI, mouse, acessibilidade, qualidade, resolução; salvar/carregar | ✅ | perfis de qualidade aplicados também às texturas |
 | Reconfiguração de controles pela UI | ✅ | usa `InputManager::begin_rebind` |
 | Layout declarativo (`screen_to_text`/`load_screen_text`) com validação | ✅ | arquivo compartilhado com editor e IA |
 | Cena `MainMenu` + `fanatic_runtime.json` em projeto novo | ✅ lógica Python | **não testado no Blender real** (usa `bpy.data.scenes.new`) |
@@ -42,6 +42,16 @@ adicionar um dos tipos de widget existentes, alternar a visibilidade ou excluir 
 layout** grava `fanatic_hud.layout` no diretório de trabalho do processo; o arquivo incluído na raiz do
 repositório serve de ponto de partida, e o layout é carregado na próxima execução. O editor mantém ocultos
 os itens já ocultos até que você os alterne.
+
+O menu aberto pela tecla P também é personalizável pelo arquivo `fanatic_pause.layout`, ao lado do
+arquivo `.blend`. O arquivo padrão nesta raiz demonstra as seis ações e posições sem sobreposição.
+Edite texto, cores, posição, tipos ou eventos (`click=`); os nomes `Resume`, `EditHUD`, `Save`, `Load`,
+`Settings` e `Exit` conectam as opções integradas. Um layout inválido é ignorado, mantendo o menu
+padrão gerado pelo jogo.
+
+Os perfis Baixo/Médio/Ultra também limitam a resolução amostrada das texturas usando os níveis mip já
+disponíveis (até 1/4, 1/2 ou resolução integral, respectivamente). Isso não reduz o espaço de VRAM das
+texturas originais; imagens sem mipmaps permanecem na resolução original.
 
 O mesmo arquivo é a interface declarativa para edição manual ou por uma IA. Cada linha `w` cria um widget;
 nomes de tipo aceitos: `Panel`, `Text`, `Image`, `Button`, `ProgressBar`, `Crosshair`, `Toggle` e `Slider`.

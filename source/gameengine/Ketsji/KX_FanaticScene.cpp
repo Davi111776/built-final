@@ -4,6 +4,8 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
+#include <sstream>
 
 #include "BKE_main.h"
 #include "BLI_path_util.h"
@@ -194,9 +196,9 @@ KX_FanaticSceneLink::KX_FanaticSceneLink(frt::Runtime &rt, fanatic::ui::UIManage
   game_->attach();
   game_->add_menu_buttons();
 
-  graphics_.setup(ui, (dir / "prefs.json").u8string());
+  graphics_.setup(ui, (dir / "prefs.json").u8string(), bmain);
 
-  /* Menu de pausa com seis botões. */
+  /* Layout padrão do menu de pausa, substituível por fanatic_pause.layout. */
   if (fanatic::ui::Screen *menu = ui.screen("Pause")) {
     const std::pair<const char *, float> places[] = {
         {"Resume", -160.0f},
@@ -210,6 +212,18 @@ KX_FanaticSceneLink::KX_FanaticSceneLink(frt::Runtime &rt, fanatic::ui::UIManage
         w->visible = true;
         w->set_fixed({0.5f, 0.5f}, {0.5f, 0.5f}, {0.0f, place.second}, {320.0f, 52.0f});
       }
+    }
+  }
+  const std::filesystem::path pause_layout_path = blend.parent_path() / "fanatic_pause.layout";
+  std::ifstream pause_layout_file(pause_layout_path, std::ios::binary);
+  if (pause_layout_file) {
+    std::ostringstream contents;
+    contents << pause_layout_file.rdbuf();
+    std::string error;
+    if (!ui.load_screen_text(contents.str(), &error)) {
+      std::printf("[Fanatic] layout do menu de pausa invalido (%s): %s\n",
+                  pause_layout_path.u8string().c_str(),
+                  error.c_str());
     }
   }
 
